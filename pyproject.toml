@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wsn"
+version = "0.1.0"
+description = "World-State Network (WSN): Gated DeltaNet, Coupled-Overwrite SO(8) Ledger Attention, and Conv-NoPE GQA."
+readme = "README.md"
+license = {file = "LICENSE"}
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26",
+    "torch>=2.4",
+]
+
+[project.optional-dependencies]
+tpu = [
+    "jax>=0.4.30",
+    "optax>=0.2.3",
+]
+bpe = [
+    "datasets>=2.19",
+    "tiktoken>=0.7",
+]
+plots = [
+    "matplotlib>=3.8",
+]
+
+[tool.setuptools.packages.find]
+include = ["wsn*", "wsn_jax*"]
