@@ -148,14 +148,152 @@ def plot_extrapolation_and_kernels(out_dir: Path) -> Path:
     return out_path
 
 
+def plot_bpe_150m(out_dir: Path) -> Path:
+    rows = load_jsonl(ROOT / "results" / "scaling" / "bpe_150m.jsonl")
+    by_arch = {r["arch"]: r for r in rows}
+
+    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(15.0, 4.5), dpi=220)
+
+    series = (
+        ("wsn", "WSN (GGWSx4 + GGES)", "o", "-"),
+        ("hybrid", "Hybrid (GGGHx5)", "s", "--"),
+        ("transformer", "RoPE Transformer (TTTTx5)", "^", "-."),
+    )
+
+    # Panel 1: Validation NLL vs Tokens (from 262M to 1.50B tokens)
+    ax1.axvspan(1.35, 1.505, color="#F1F5F9", alpha=0.9, zorder=0, label="WSD cooldown (10%)")
+    for arch, label, marker, ls in series:
+        r = by_arch[arch]
+        pts = [p for p in r["val_curve"] if p[1] >= 250.0]
+        xs = [p[1] / 1000.0 for p in pts]
+        ys = [p[3] for p in pts]
+        ax1.plot(xs, ys, color=COLORS[arch], marker=marker, linestyle=ls, linewidth=2.0, markersize=4.8, label=label)
+        dy = -6 if arch == "wsn" else (5 if arch == "hybrid" else 2)
+        ax1.annotate(
+            f"{ys[-1]:.3f}",
+            (xs[-1], ys[-1]),
+            xytext=(5, dy),
+            textcoords="offset points",
+            ha="left",
+            va="center",
+            fontsize=8.0,
+            color=COLORS[arch],
+            fontweight="bold" if arch == "wsn" else "normal",
+        )
+    ax1.set_xlim(0.22, 1.69)
+    ax1.set_ylim(3.02, 4.35)
+    ax1.set_xlabel("Training Tokens (Billions)")
+    ax1.set_ylabel("Validation NLL at L=2048 (lower is better)")
+    ax1.set_title("150M FineWeb-Edu: Loss vs. Tokens")
+    ax1.legend(loc="upper right", fontsize=8.0)
+
+    # Panel 2: Validation NLL vs Wall-Clock Time (RTX 4090)
+    for arch, label, marker, ls in series:
+        r = by_arch[arch]
+        pts = [p for p in r["val_curve"] if p[1] >= 250.0]
+        xs = [p[2] / 3600.0 for p in pts]
+        ys = [p[3] for p in pts]
+        short_lbl = {
+            "wsn": "WSN (39.3k tok/s)",
+            "hybrid": "Hybrid (40.9k tok/s)",
+            "transformer": "Transformer (47.1k tok/s)",
+        }[arch]
+        ax2.plot(xs, ys, color=COLORS[arch], marker=marker, linestyle=ls, linewidth=2.0, markersize=4.8, label=short_lbl)
+        if arch == "wsn":
+            dx, dy, ha = 5, -3, "left"
+        elif arch == "hybrid":
+            dx, dy, ha = -6, -13, "center"
+        else:
+            dx, dy, ha = -6, -13, "center"
+        ax2.annotate(
+            f"{ys[-1]:.3f}",
+            (xs[-1], ys[-1]),
+            xytext=(dx, dy),
+            textcoords="offset points",
+            ha=ha,
+            va="center",
+            fontsize=8.0,
+            color=COLORS[arch],
+            fontweight="bold" if arch == "wsn" else "normal",
+        )
+    ax2.set_xlim(1.3, 11.9)
+    ax2.set_ylim(3.02, 4.35)
+    ax2.set_xlabel("RTX 4090 Wall-Clock Time (Hours)")
+    ax2.set_ylabel("Validation NLL at L=2048 (lower is better)")
+    ax2.set_title("150M FineWeb-Edu: Loss vs. Wall-Clock")
+    ax2.legend(loc="upper right", fontsize=8.0)
+
+    # Panel 3: Zero-shot Length Extrapolation (2K / 4K / 8K) with WSN vs Hybrid zoomed inset
+    lens = [2048, 4096, 8192]
+    x_pos = np.arange(len(lens))
+    for arch, label, marker, ls in series:
+        r = by_arch[arch]
+        ys = [r[f"val_nll_L{l}"] for l in lens]
+        ax3.plot(x_pos, ys, color=COLORS[arch], marker=marker, linestyle=ls, linewidth=2.1, markersize=6, label=label)
+        if arch == "transformer":
+            for xi, yi in zip(x_pos, ys):
+                dx, dy = (-12, 10) if xi == 1 else (0, 10)
+                ax3.annotate(
+                    f"{yi:.2f}",
+                    (xi, yi),
+                    xytext=(dx, dy),
+                    textcoords="offset points",
+                    ha="center",
+                    fontsize=8.1,
+                    color=COLORS[arch],
+                )
+    ax3.set_xticks(x_pos)
+    ax3.set_xticklabels(["2048\n(1x)", "4096\n(2x)", "8192\n(4x)"])
+    ax3.set_xlim(-0.18, 2.25)
+    ax3.set_ylim(2.96, 5.38)
+    ax3.set_xlabel("Evaluation Context Length")
+    ax3.set_ylabel("Validation NLL (lower is better)")
+    ax3.set_title("150M Zero-Shot Extrapolation")
+    ax3.legend(loc="upper left", fontsize=7.8)
+
+    # Zoomed inset in the clean bottom-right triangle showing WSN vs Hybrid divergence (2K -> 8K)
+    axins = ax3.inset_axes([0.55, 0.14, 0.43, 0.30])
+    axins.set_facecolor("#FFFFFF")
+    for arch, _, marker, ls in series[:2]:
+        r = by_arch[arch]
+        ys = [r[f"val_nll_L{l}"] for l in lens]
+        axins.plot(x_pos, ys, color=COLORS[arch], marker=marker, linestyle=ls, linewidth=1.8, markersize=4.5)
+        for xi, yi in zip(x_pos, ys):
+            dy = -9 if arch == "wsn" else 8
+            axins.annotate(
+                f"{yi:.3f}",
+                (xi, yi),
+                xytext=(0, dy),
+                textcoords="offset points",
+                ha="center",
+                fontsize=6.7,
+                color=COLORS[arch],
+                fontweight="bold" if arch == "wsn" else "normal",
+            )
+    axins.set_xticks(x_pos)
+    axins.set_xticklabels(["2K", "4K", "8K"], fontsize=7.2)
+    axins.set_xlim(-0.32, 2.32)
+    axins.set_ylim(3.048, 3.142)
+    axins.tick_params(axis="y", labelsize=6.8)
+    axins.grid(True, axis="y", linestyle="--", linewidth=0.6, color="#E2E8F0")
+    axins.set_title("Zoom: WSN vs. Hybrid", fontsize=7.6, fontweight="bold", pad=2)
+
+    fig.tight_layout()
+    out_path = out_dir / "bpe_150m.png"
+    fig.savefig(out_path, bbox_inches="tight")
+    plt.close(fig)
+    return out_path
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out-dir", type=Path, default=ROOT / "assets")
     args = parser.parse_args()
     args.out_dir.mkdir(parents=True, exist_ok=True)
     configure_style()
-    path = plot_extrapolation_and_kernels(args.out_dir)
-    print(f"wrote {path.relative_to(ROOT)}")
+    for fn in (plot_extrapolation_and_kernels, plot_bpe_150m):
+        path = fn(args.out_dir)
+        print(f"wrote {path.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":

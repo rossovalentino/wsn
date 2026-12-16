@@ -15,9 +15,23 @@ The repository holds the PyTorch implementation (`wsn/`), runtime-compiled NVRTC
 
 ## Benchmarks
 
-![WSN Code Extrapolation and CUDA Kernel Benchmarks](assets/wsn_benchmarks.png)
+### 150M FineWeb-Edu BPE Pretraining (1.50B Tokens, Single RTX 4090)
+
+![150M FineWeb-Edu Pretraining Comparison](assets/bpe_150m.png)
+
+Matched 20-block models (`d = 768, H = 12`, GPT-2 BPE `vocab = 50,304`, `L = 2048` train, `524,288` tok/step, WSD schedule with 10% linear cooldown, `lr = 6e-4`, `seed = 0`) trained on the same deterministic FineWeb-Edu (`sample-10BT`) token stream (`results/scaling/bpe_150m.jsonl`). Evaluated in exact validation NLL and perplexity (`ppl`, lower is better) on disjoint held-out validation windows at `L = 2048` (`128` windows), `L = 4096` (`64` windows), and `L = 8192` (`32` windows):
+
+| Model | Layout | Non-Emb | Train Time | Speed | Peak VRAM | L=2048 NLL (PPL) | L=4096 NLL (PPL) | L=8192 NLL (PPL) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| **WSN** | `GGWSx4 + GGES` | 150.03M | 10h 36m | 39.3k tok/s | 13,653 MiB | **3.1048 (22.30)** | **3.0822 (21.81)** | **3.0722 (21.59)** |
+| Hybrid | `GGGHx5` | 149.93M | 10h 11m | 40.9k tok/s | 14,133 MiB | 3.1189 (22.62) | 3.1010 (22.22) | 3.1114 (22.45) |
+| RoPE Transformer | `TTTTx5` | 150.07M | 8h 51m | 47.1k tok/s | 10,990 MiB | 3.2042 (24.64) | 3.9617 (52.55) | 4.9434 (140.24) |
+
+At `L = 2048`, WSN finishes `-0.0994 nats` (`-2.33` PPL) below RoPE Transformer and `-0.0141 nats` (`-0.32` PPL) below the 3:1 Gated DeltaNet Hybrid (`GGGH`), while using `480 MiB` less peak training VRAM than `Hybrid` and reaching lower validation loss at matched wall-clock time. Going from `L = 4096` to `L = 8192`, `Hybrid` degrades (`3.1010 -> 3.1114`), whereas WSN continues dropping (`3.0822 -> 3.0722`), widening the gap over `Hybrid` to `-0.0392 nats` (`-0.86` PPL). On the 64-window ablation slice (base `3.0819` NLL), disabling Coupled^4 overwriting (`overwrite_off`) raises validation NLL by `+0.3875` (`3.0819 -> 3.4694`), while disabling $\mathrm{SO}(8)$ transport (`transport_off`) changes English web-text NLL by `-0.00002`.
 
 ### Byte-Level Python LM (3.58M Non-Embedding Params, 41.0M Tokens)
+
+![WSN Code Extrapolation and CUDA Kernel Benchmarks](assets/wsn_benchmarks.png)
 
 Matched non-embedding parameter counts trained on the same deterministic batch stream (`L = 512`, `16,384` tok/step, single RTX 4060 Laptop GPU). Evaluated in exact bits-per-byte (`bpb`, lower is better) across all `4,492` disjoint `L = 512` test windows plus zero-shot extrapolation at `L = 1024` (`512` windows) and `L = 2048` (`256` windows), logged in `results/scaling/scaling_3m.jsonl`.
 
@@ -53,7 +67,7 @@ At 150M parameters (`d = 768, H = 12`, 20 blocks) and `L = 8192` in BF16, a 20-l
 
 ## Limitations
 
-- Local LM logs in this repo are small-scale byte-level Python runs trained on an 8 GB laptop GPU; larger BPE web-text pretraining uses `scripts/train_bpe.py` (supports WSD scheduling, sharded `uint16` datasets, DDP, and `--cuda-graph`).
+- Current BPE pretraining runs cover 150M non-embedding parameters over 1.50B tokens (~0.5x Chinchilla) on a single seed; larger multi-seed scaling and zero-shot downstream evaluations are not included yet.
 - `FlashLedger` backward (`fl_bwd_fused_kernel`) still accounts for most of the step-time gap relative to cuDNN FlashAttention-2 at `L = 2048-4096`.
 - `FastDecodeCache` stores KV buffers in FP32 and runs one thread block per `(batch, head)`; BF16 KV storage and Split-K decoding over sequence length are not implemented yet.
 
@@ -79,7 +93,7 @@ python scripts/eval_checkpoint.py results/scaling/15m-wsn-s0.pt
 python scripts/bench_kernels.py --out results/benchmarks/kernels.jsonl
 python scripts/bench_decode.py --scale 15m --arch wsn
 
-# Regenerate assets/wsn_benchmarks.png (pip install -e ".[plots]")
+# Regenerate benchmark figures under assets/ (pip install -e ".[plots]")
 python scripts/plot_results.py
 ```
 
